@@ -19,7 +19,7 @@ MUTED = "#a4b4c4"
 ACCENT = "#80ddd0"
 FONT = "Noto Sans CJK SC"
 MIN_STEP = 1.0
-MAX_STEP = 10.0
+MAX_STEP = 20.0
 MIN_SPEED = round(math.degrees(COMMAND_RATE))
 MAX_SPEED = round(math.degrees(MAX_COMMAND_RATE))
 
@@ -110,7 +110,7 @@ class JointPanel:
         steps.grid(row=2, sticky="ew", pady=(0, 9))
         ttk.Label(steps, text=f"单次步长  {MIN_STEP:g}–{MAX_STEP:g}°").pack(side="left")
         self.step_input = ttk.Combobox(steps, textvariable=self.step, width=8,
-                                       values=("1.00", "2.00", "5.00", "10.00"))
+                                       values=("1.00", "2.00", "5.00", "10.00", "20.00"))
         self.step_input.pack(side="right")
         speed = ttk.Frame(body)
         speed.grid(row=3, sticky="ew", pady=(0, 9))
