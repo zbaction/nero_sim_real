@@ -1,27 +1,36 @@
 # nero_sim_real
 
-NERO 七轴机械臂关节控制脚本（Jetson 上位机 + `agx_arm_ctrl` ROS 2 驱动）。
+NERO 七轴机械臂的 **MuJoCo 仿真 + 实机控制** 代码。
 
-`move_joint.py` 是原 `move_joint.py`（单关节）与 `move_joints.py`（多关节）的融合版本，一套脚本同时支持单关节与多关节运动。
+## 目录结构
 
-## 功能
+```
+.
+├── move_joint.py          # 实机：单/多关节控制脚本（融合版）
+├── nero_mujoco/           # MuJoCo 仿真与实机联调
+│   ├── view_nero.py       # 主入口：查看器 / 面板 / 跟随 / 驱动
+│   ├── nero_control.py    # NERO 模型封装
+│   ├── nero_feedback.py   # CAN 反馈读取
+│   ├── nero_drive.py      # MuJoCo → 实机驱动
+│   ├── nero_panel.py      # 桌面关节控制面板
+│   ├── grasp_nero.py      # 抓取示例
+│   ├── *.xml              # MuJoCo 场景
+│   ├── meshes/            # 模型网格与贴图
+│   └── requirements.txt
+└── README.md
+```
 
-- 单关节相对/绝对运动
-- 多关节同步运动（单条 `JointState` 消息）
-- 多关节顺序运动（`--sequential`，每轴到位后再动下一轴）
-- 角度制/弧度制输入
-- 关节限位自动夹紧与最大步长保护（`--max-step` / `--force`）
-- 使能状态与 `arm_status` 预检查（`--enable` 可自动使能）
-- `/control_enable` 控制门自动打开/关闭（`--keep-gate-open` / `--no-gate`）
-- 只读列表（`--list`）与干跑（`--dry-run`）
+## 一、实机关节控制 `move_joint.py`
 
-## 环境
+`move_joint.py` 是原 `move_joint.py`（单关节）与 `move_joints.py`（多关节）的融合版本。
 
-- Ubuntu 22.04 (Jetson aarch64) / ROS 2 Humble
+### 环境
+
+- Ubuntu 22.04（Jetson aarch64）/ ROS 2 Humble
 - `agx_arm_ctrl` 驱动已启动（`agx_arm_ctrl_single_node`）
 - Python 依赖：`rclpy`、`diagnostic_msgs`、`sensor_msgs`、`std_srvs`
 
-## 用法
+### 用法
 
 ```bash
 # 查看当前关节位置
@@ -49,7 +58,7 @@ python3 move_joint.py --delta joint1:5,joint2:5 --deg --dry-run
 python3 move_joint.py --joint joint1 --delta 5 --deg --enable
 ```
 
-## 主要参数
+### 主要参数
 
 | 参数 | 说明 |
 |---|---|
@@ -68,7 +77,7 @@ python3 move_joint.py --joint joint1 --delta 5 --deg --enable
 | `--no-gate` | 不操作控制门（驱动需已打开） |
 | `--yes` | 跳过交互确认 |
 
-## 退出码
+### 退出码
 
 | 码 | 含义 |
 |---|---|
@@ -79,3 +88,55 @@ python3 move_joint.py --joint joint1 --delta 5 --deg --enable
 | 4 | 控制门打开失败 |
 | 5 | 运动超时未到位 |
 | 6 | 目标关节未使能 |
+
+## 二、MuJoCo 仿真 `nero_mujoco`
+
+### 安装
+
+```bash
+cd nero_mujoco
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+### 启动查看器 / 控制面板
+
+```bash
+# 桌面关节控制面板（连接真实 NERO，CAN 接口 can0）
+DISPLAY=:0 .venv/bin/python view_nero.py --panel --can can0
+
+# 纯仿真面板（不连接实机，用模拟反馈）
+DISPLAY=:0 .venv/bin/python view_nero.py --panel-demo
+
+# 普通查看器（显示预设姿态）
+DISPLAY=:0 .venv/bin/python view_nero.py
+
+# 跟随真实 NERO 的 CAN 反馈
+DISPLAY=:0 .venv/bin/python view_nero.py --follow --can can0
+
+# 从 MuJoCo 关节拖动驱动真实机械臂
+DISPLAY=:0 .venv/bin/python view_nero.py --drive --can can0
+
+# 关节运动自检
+DISPLAY=:0 .venv/bin/python view_nero.py --demo
+
+# 抓取示例（三个方块放入篮子）
+DISPLAY=:0 .venv/bin/python view_nero.py --grasp
+```
+
+### 场景文件
+
+| 文件 | 用途 |
+|---|---|
+| `scene.xml` | 默认场景（含桌面与方块） |
+| `nero_with_gripper.xml` | NERO 本体 + 夹爪模型 |
+| `scene_blocks.xml` | 方块场景 |
+| `grasp_scene.xml` | 抓取任务场景 |
+
+模型网格位于 `nero_mujoco/meshes/`（`visual/` OBJ、`collision/` STL、`textures/` 贴图）。
+
+## 环境说明
+
+- 实机侧通过 SocketCAN（默认 `can0`，1 Mbps）与 NERO 通信。
+- MuJoCo 侧使用 `mujoco==3.17.0`、`numpy==2.2.6`（Python 3.10）。
+- 实机运行前请确认 CAN 接口已激活、驱动已启动、关节已使能。
