@@ -19,6 +19,7 @@ STEP_PERIOD = 0.05
 MIN_MOVE = math.radians(0.005)
 MAX_MOVE = math.radians(1.0)
 COMMAND_RATE = math.radians(1.0)
+MAX_COMMAND_RATE = math.radians(10.0)
 MAX_TRACKING_ERROR = math.radians(0.45)
 ARRIVAL_TOLERANCE = math.radians(0.10)
 STATUS_MAX_AGE = 0.5
@@ -190,10 +191,12 @@ class JointDrive:
         print({name: round(math.degrees(position), 3) for name, position in current.items()}, flush=True)
         return current
 
-    def set_positions(self, requested: Mapping[str, float]):
-        return self._move_joints(requested, relative=False)
+    def set_positions(self, requested: Mapping[str, float], *, rate=COMMAND_RATE):
+        return self._move_joints(requested, relative=False, rate=rate)
 
-    def _move_joints(self, requested: Mapping[str, float], *, relative: bool):
+    def _move_joints(self, requested: Mapping[str, float], *, relative: bool, rate: float):
+        if not COMMAND_RATE <= rate <= MAX_COMMAND_RATE:
+            raise ValueError("Command rate must be between 1 and 10 degrees per second")
         # The ROS executor is idle at the Python prompt. Wait for a fresh status
         # before opening the control gate, while keeping active-motion checks immediate.
         self.output.check_status(timeout=START_STATUS_TIMEOUT)
@@ -214,9 +217,12 @@ class JointDrive:
             after_gate = self.receive().angles
             if self.error(after_gate, start) > ARRIVAL_TOLERANCE:
                 raise RuntimeError("The arm moved while starting the command")
-            steps = math.ceil(distance / (COMMAND_RATE * STEP_PERIOD))
+            duration = distance / rate
+            steps = math.ceil(duration / STEP_PERIOD)
+            interval = duration / steps
             previous = start
             for index in range(1, steps + 1):
+                time.sleep(interval)
                 self.wait_for_pose(previous, MAX_TRACKING_ERROR, timeout=0.75)
                 self.output.check_driver()
                 fraction = index / steps
@@ -228,7 +234,6 @@ class JointDrive:
                     raise InterruptedError("MuJoCo command window closed")
                 self.output.publish(position)
                 previous = position
-                time.sleep(STEP_PERIOD)
             measured = self.wait_for_pose(target, ARRIVAL_TOLERANCE, timeout=2)
             print("NERO reached target; maximum error "
                   f"{math.degrees(self.error(measured, target)):.3f} deg", flush=True)
@@ -257,11 +262,11 @@ class JointDrive:
     def jog(self, joint, degrees):
         return self.jog_joints({joint: degrees})
 
-    def jog_joints(self, degrees: Mapping[str, float]):
+    def jog_joints(self, degrees: Mapping[str, float], *, rate=COMMAND_RATE):
         if not degrees or degrees.keys() - set(ARM_JOINTS):
             raise ValueError("Choose one or more arm joints joint1 through joint7")
         offsets = {name: math.radians(float(value)) for name, value in degrees.items()}
-        return self._move_joints(offsets, relative=True)
+        return self._move_joints(offsets, relative=True, rate=rate)
 
 
 @contextmanager

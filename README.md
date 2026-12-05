@@ -124,6 +124,8 @@ DISPLAY=:0 .venv/bin/python view_nero.py --demo
 DISPLAY=:0 .venv/bin/python view_nero.py --grasp
 ```
 
+面板中的“点动速度”滑杆用于调节单轴点动、多轴联动和返回起点的执行速度，范围 1–10°/秒，默认 1°/秒；运动过程中滑杆会暂时禁用，避免中途改速。
+
 ### 场景文件
 
 | 文件 | 用途 |

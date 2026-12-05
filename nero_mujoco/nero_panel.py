@@ -8,7 +8,7 @@ from threading import Event, Thread
 from tkinter import ttk
 
 from nero_control import ARM_JOINTS
-from nero_drive import JointDrive, connected_drive
+from nero_drive import COMMAND_RATE, MAX_COMMAND_RATE, JointDrive, connected_drive
 from nero_feedback import Feedback
 
 
@@ -20,6 +20,8 @@ ACCENT = "#80ddd0"
 FONT = "Noto Sans CJK SC"
 MIN_STEP = 1.0
 MAX_STEP = 10.0
+MIN_SPEED = round(math.degrees(COMMAND_RATE))
+MAX_SPEED = round(math.degrees(MAX_COMMAND_RATE))
 
 
 class PreviewTransport:
@@ -56,6 +58,9 @@ class JointPanel:
         self.ready, self.busy, self.armed = False, False, preview
         self.selected = {name: tk.BooleanVar(root, name == "joint6") for name in ARM_JOINTS}
         self.step = tk.StringVar(root, "1.00")
+        self.speed = tk.IntVar(root, MIN_SPEED)
+        self.speed_text = tk.StringVar(root, f"{MIN_SPEED}°/秒")
+        self.speed.trace_add("write", lambda *_: self.speed_text.set(f"{self.speed.get()}°/秒"))
         self.connection = tk.StringVar(root, "正在读取关节反馈")
         self.notice = tk.StringVar(root, "")
         self.selection_text = tk.StringVar(root)
@@ -107,8 +112,21 @@ class JointPanel:
         self.step_input = ttk.Combobox(steps, textvariable=self.step, width=8,
                                        values=("1.00", "2.00", "5.00", "10.00"))
         self.step_input.pack(side="right")
+        speed = ttk.Frame(body)
+        speed.grid(row=3, sticky="ew", pady=(0, 9))
+        speed.grid_columnconfigure(0, weight=1)
+        ttk.Label(speed, text=f"点动速度  {MIN_SPEED}–{MAX_SPEED}°/秒").grid(row=0, column=0, sticky="w")
+        ttk.Label(speed, textvariable=self.speed_text, style="Status.TLabel").grid(row=0, column=1, sticky="e")
+        self.speed_slider = tk.Scale(
+            speed, variable=self.speed, from_=MIN_SPEED, to=MAX_SPEED, resolution=1,
+            orient=tk.HORIZONTAL, showvalue=False, sliderlength=25,
+            background=BACKGROUND, activebackground=ACCENT, troughcolor=SURFACE,
+            highlightthickness=0, borderwidth=0,
+        )
+        self.speed_slider.grid(row=1, column=0, columnspan=2, sticky="ew")
+
         table = ttk.Frame(body)
-        table.grid(row=3, sticky="ew")
+        table.grid(row=4, sticky="ew")
         table.grid_columnconfigure(1, weight=1)
         ttk.Label(table, text="关节", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Label(table, text="当前角度", style="Muted.TLabel").grid(row=0, column=1, sticky="e", padx=(8, 10))
@@ -127,16 +145,16 @@ class JointPanel:
                 button.grid(row=index, column=column, padx=(0, 4), pady=2)
                 self.motion_buttons[joint, direction] = button
 
-        ttk.Label(body, textvariable=self.selection_text).grid(row=4, sticky="w", pady=(10, 4))
+        ttk.Label(body, textvariable=self.selection_text).grid(row=5, sticky="w", pady=(10, 4))
         group = ttk.Frame(body)
-        group.grid(row=5, sticky="ew")
+        group.grid(row=6, sticky="ew")
         for direction, label in ((-1, "选中轴 −"), (1, "选中轴 +")):
             button = ttk.Button(group, text=label,
                                 command=lambda sign=direction: self.jog(self.selected_joints(), sign))
             button.pack(side="left", fill="x", expand=True, padx=(0, 4))
             self.group_buttons[direction] = button
         actions = ttk.Frame(body)
-        actions.grid(row=6, sticky="ew", pady=(5, 0))
+        actions.grid(row=7, sticky="ew", pady=(5, 0))
         self.save_button = ttk.Button(actions, text="保存起点", command=self.save_origin)
         self.save_button.pack(side="left", fill="x", expand=True, padx=(0, 4))
         self.return_button = ttk.Button(actions, text="返回起点", command=self.go_back)
@@ -144,9 +162,9 @@ class JointPanel:
 
         if not self.preview:
             self.arm_button = ttk.Button(body, text="开启真机点动", command=self.toggle_armed)
-            self.arm_button.grid(row=7, sticky="ew", pady=(10, 0))
+            self.arm_button.grid(row=8, sticky="ew", pady=(10, 0))
         ttk.Label(body, textvariable=self.notice, style="Status.TLabel", wraplength=390,
-                  justify="left").grid(row=8, sticky="w", pady=(8, 0))
+                  justify="left").grid(row=9, sticky="w", pady=(8, 0))
         self.update_buttons()
 
     def selected_joints(self):
@@ -158,6 +176,7 @@ class JointPanel:
 
     def update_buttons(self):
         can_move = self.ready and self.armed and not self.busy
+        self.speed_slider.configure(state="disabled" if self.busy else "normal")
         joints = self.selected_joints()
         self.selection_text.set("已选 " + self.joint_labels(joints) if joints else "勾选需要一起移动的关节")
         for button in self.motion_buttons.values():
@@ -187,7 +206,7 @@ class JointPanel:
         if self.ready and self.armed and not self.busy and targets:
             self.busy = True
             self.notice.set(f"{self.joint_labels(targets)} 正在执行")
-            self.commands.put((action, targets))
+            self.commands.put((action, targets, math.radians(self.speed.get())))
             self.update_buttons()
 
     def jog(self, joints, sign):
@@ -219,7 +238,7 @@ class JointPanel:
                 self.viewer.set_texts((None, None, "PANEL | Simulation" if self.preview else "PANEL | Live", None))
                 while not self.stop.is_set() and self.viewer.is_running():
                     try:
-                        action, targets = self.commands.get(timeout=0.14)
+                        action, targets, rate = self.commands.get(timeout=0.14)
                     except Empty:
                         try:
                             positions = drive.align()
@@ -238,9 +257,9 @@ class JointPanel:
                         break
                     try:
                         if action == "jog":
-                            positions = drive.jog_joints(targets)
+                            positions = drive.jog_joints(targets, rate=rate)
                         else:
-                            positions = drive.set_positions(targets)
+                            positions = drive.set_positions(targets, rate=rate)
                     except (RuntimeError, ValueError, OSError) as error:
                         self.events.put(("rejected", str(error)))
                     else:
