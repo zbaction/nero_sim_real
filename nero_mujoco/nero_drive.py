@@ -19,7 +19,8 @@ STEP_PERIOD = 0.05
 MIN_MOVE = math.radians(0.005)
 MAX_MOVE = math.radians(1.0)
 COMMAND_RATE = math.radians(1.0)
-MAX_COMMAND_RATE = math.radians(10.0)
+MAX_COMMAND_RATE = math.radians(20.0)
+MAX_TARGET_INCREMENT = math.radians(0.5)
 MAX_TRACKING_ERROR = math.radians(0.45)
 ARRIVAL_TOLERANCE = math.radians(0.10)
 STATUS_MAX_AGE = 0.5
@@ -196,7 +197,8 @@ class JointDrive:
 
     def _move_joints(self, requested: Mapping[str, float], *, relative: bool, rate: float):
         if not COMMAND_RATE <= rate <= MAX_COMMAND_RATE:
-            raise ValueError("Command rate must be between 1 and 10 degrees per second")
+            lower, upper = map(math.degrees, (COMMAND_RATE, MAX_COMMAND_RATE))
+            raise ValueError(f"Command rate must be between {lower:g} and {upper:g} degrees per second")
         # The ROS executor is idle at the Python prompt. Wait for a fresh status
         # before opening the control gate, while keeping active-motion checks immediate.
         self.output.check_status(timeout=START_STATUS_TIMEOUT)
@@ -218,7 +220,8 @@ class JointDrive:
             if self.error(after_gate, start) > ARRIVAL_TOLERANCE:
                 raise RuntimeError("The arm moved while starting the command")
             duration = distance / rate
-            steps = math.ceil(duration / STEP_PERIOD)
+            increment = min(rate * STEP_PERIOD, MAX_TARGET_INCREMENT)
+            steps = math.ceil(distance / increment)
             interval = duration / steps
             previous = start
             for index in range(1, steps + 1):
